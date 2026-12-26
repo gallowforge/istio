@@ -2,6 +2,7 @@ name: proof-pki-certs
 on:
   push:
     branches: [proof-renew-pki-test-certs]
+    paths: [.github/workflows/proof-pki-certs.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,11 +17,11 @@ jobs:
           - variant: present
             ref: 126dc3f6c101b12ab9abf9c2111a4cdfadcd83dc
           - variant: replaced
-            ref: cfc06568a38d9ff1ea6cbd11efbb949379b4b623
+            ref: 95a21f2c3e482cd2e380f3e034842922c51517ba
           - variant: guard-only
             ref: 126dc3f6c101b12ab9abf9c2111a4cdfadcd83dc
           - variant: script-as-is
-            ref: cfc06568a38d9ff1ea6cbd11efbb949379b4b623
+            ref: 95a21f2c3e482cd2e380f3e034842922c51517ba
     env:
       VARIANT: ${{ matrix.variant }}
     steps:
@@ -31,7 +32,7 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
           path: src
-      - name: script-as-is, put the files that certs.sh writes without the change over the new ones
+      - name: script-as-is, put the files that certs.sh writes with OpenSSL 4.1.1 over the new ones
         if: matrix.variant == 'script-as-is'
         run: cp -v proof/.proof/asis/*.pem src/security/pkg/pki/testdata/multilevelpki/
       - name: guard-only, present files with only the changed test file
@@ -79,6 +80,10 @@ jobs:
         run: bash proof/.proof/run-date.sh 2028-09-17 2028-09-17
       - name: 2028-09-19
         run: bash proof/.proof/run-date.sh 2028-09-19 2028-09-19
+      - name: 2030-01-01
+        run: bash proof/.proof/run-date.sh 2030-01-01 2030-01-01
+      - name: 2030-07-01
+        run: bash proof/.proof/run-date.sh 2030-07-01 2030-07-01
       - name: Clock check
         if: always()
         run: date -u
