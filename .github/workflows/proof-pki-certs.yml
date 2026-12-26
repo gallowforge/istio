@@ -1,0 +1,89 @@
+name: proof-pki-certs
+on:
+  push:
+    branches: [proof-renew-pki-test-certs]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: present
+            ref: 126dc3f6c101b12ab9abf9c2111a4cdfadcd83dc
+          - variant: replaced
+            ref: cfc06568a38d9ff1ea6cbd11efbb949379b4b623
+          - variant: guard-only
+            ref: 126dc3f6c101b12ab9abf9c2111a4cdfadcd83dc
+          - variant: script-as-is
+            ref: cfc06568a38d9ff1ea6cbd11efbb949379b4b623
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: proof
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: src
+      - name: script-as-is, put the files that certs.sh writes without the change over the new ones
+        if: matrix.variant == 'script-as-is'
+        run: cp -v proof/.proof/asis/*.pem src/security/pkg/pki/testdata/multilevelpki/
+      - name: guard-only, present files with only the changed test file
+        if: matrix.variant == 'guard-only'
+        run: |
+          cp -v proof/.proof/guard/generate_cert_test.go src/security/pkg/pki/util/generate_cert_test.go
+          git -C src diff --stat
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: Build the test binaries with the real clock
+        working-directory: src
+        run: |
+          git log -1 --format='source commit %H'
+          go version; openssl version
+          mkdir -p /tmp/bins
+          printf 'package main\nimport ("fmt";"time")\nfunc main(){fmt.Println(time.Now().UTC().Format(time.RFC3339))}\n' > /tmp/now.go
+          go build -o /tmp/bins/now /tmp/now.go
+          : > /tmp/bins/list.txt
+          for pkg in $(go list ./security/pkg/pki/... ./pkg/spiffe/... ./security/pkg/nodeagent/... ./security/pkg/server/ca/... ./pkg/security/...); do
+            dir=${pkg#istio.io/istio/}; name=$(echo "$dir" | tr / _)
+            go test -c -vet=off -o "/tmp/bins/$name.test" "./$dir"
+            if [ -f "/tmp/bins/$name.test" ]; then echo "$name $dir" >> /tmp/bins/list.txt; fi
+          done
+          cat /tmp/bins/list.txt
+          for f in security/pkg/pki/testdata/cert.pem security/pkg/pki/testdata/root-cert-10y.pem security/pkg/pki/testdata/cert-chain-10y.pem security/pkg/pki/testdata/multilevelpki/root-cert.pem security/pkg/pki/testdata/multilevelpki/int-cert.pem security/pkg/pki/testdata/multilevelpki/int2-cert.pem; do
+            echo "$f $(openssl x509 -in $f -noout -enddate) $(sha256sum < $f | cut -c1-16)"
+          done
+      - name: today (real clock)
+        run: bash proof/.proof/run-date.sh today
+      - name: 2027-11-12
+        run: bash proof/.proof/run-date.sh 2027-11-12 2027-11-12
+      - name: 2027-11-14
+        run: bash proof/.proof/run-date.sh 2027-11-14 2027-11-14
+      - name: 2027-12-07
+        run: bash proof/.proof/run-date.sh 2027-12-07 2027-12-07
+      - name: 2027-12-09
+        run: bash proof/.proof/run-date.sh 2027-12-09 2027-12-09
+      - name: 2028-02-22
+        run: bash proof/.proof/run-date.sh 2028-02-22 2028-02-22
+      - name: 2028-02-24
+        run: bash proof/.proof/run-date.sh 2028-02-24 2028-02-24
+      - name: 2028-09-17
+        run: bash proof/.proof/run-date.sh 2028-09-17 2028-09-17
+      - name: 2028-09-19
+        run: bash proof/.proof/run-date.sh 2028-09-19 2028-09-19
+      - name: Clock check
+        if: always()
+        run: date -u
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.variant }}
+          path: out
