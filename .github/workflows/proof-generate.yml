@@ -1,0 +1,47 @@
+name: proof-generate
+on:
+  workflow_dispatch:
+  push:
+    branches: [proof-renew-pki-test-certs]
+    paths: [.github/workflows/proof-generate.yml]
+permissions:
+  contents: read
+jobs:
+  certs-sh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 126dc3f6c101b12ab9abf9c2111a4cdfadcd83dc
+          sparse-checkout: security/pkg/pki/testdata
+      - name: Run the project's certs.sh unchanged
+        working-directory: security/pkg/pki/testdata/multilevelpki
+        run: |
+          git log -1 --format='source commit %H'
+          openssl version -a | head -3
+          lsb_release -ds
+          sha256sum certs.sh
+          for f in root-cert.pem int-cert.pem int2-cert.pem; do openssl x509 -in $f -noout -text -certopt no_sigdump,no_pubkey > /tmp/old-$f.txt; done
+          ./certs.sh
+          git status --short .
+          for f in root-cert.pem int-cert.pem int2-cert.pem; do
+            echo "== $f (old against new)"
+            openssl x509 -in $f -noout -text -certopt no_sigdump,no_pubkey > /tmp/new-$f.txt
+            diff /tmp/old-$f.txt /tmp/new-$f.txt || true
+          done
+          openssl verify -CAfile root-cert.pem root-cert.pem
+          openssl verify -CAfile root-cert.pem int-cert.pem
+          openssl verify -CAfile root-cert.pem -untrusted int-cert.pem int2-cert.pem
+          cmp int-cert-chain.pem <(cat root-cert.pem int-cert.pem) && echo int-cert-chain ok
+          cmp int2-cert-chain.pem <(cat root-cert.pem int-cert.pem int2-cert.pem) && echo int2-cert-chain ok
+          sha256sum *.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multilevelpki
+          path: |
+            security/pkg/pki/testdata/multilevelpki/root-cert.pem
+            security/pkg/pki/testdata/multilevelpki/int-cert.pem
+            security/pkg/pki/testdata/multilevelpki/int2-cert.pem
+            security/pkg/pki/testdata/multilevelpki/int-cert-chain.pem
+            security/pkg/pki/testdata/multilevelpki/int2-cert-chain.pem
